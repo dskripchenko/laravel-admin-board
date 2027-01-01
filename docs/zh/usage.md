@@ -48,7 +48,8 @@ return [BoardLayout::for($board, title: '回顾', height: 480)];
 
 | 属性 | 说明 |
 |---|---|
-| `endpoint` | 相对于面板 API 客户端的白板 API 路径，如 `/boards/42` |
+| `endpoint` | 相对于面板 API 客户端的白板 API 路径，如 `/board_sync` |
+| `params` | `{ board: 42 }`：客户端加入每个请求体的字段，调用靠它指明白板 |
 | `readonly` | 没有编辑权限时为 true（服务器仍会校验） |
 | `user` | `{ id, name, color }`——颜色由 id 推导，对同一用户保持不变 |
 | `realtime` | `{ ticketUrl, channel }`，无实时连接时为 null |
@@ -96,14 +97,13 @@ BoardAccess::scopeUsing(fn ($boards, object $user) => $boards->whereNull('owner_
 
 | 请求 | 请求体 | 响应 |
 |---|---|---|
-| `{endpoint}/snapshot` | — | `{ board, seq }` |
-| `{endpoint}/batches` | `{ client, cseq, ops }` | `{ seq }`；重发得到相同的 `seq`；无编辑权限返回 403；超出限制或格式错误返回 422 |
-| `{endpoint}/poll` | `{ after }` | `{ batches }`，其中 `seq > after`；当 `after` 早于日志时返回 410（客户端重新加载快照） |
-| `{endpoint}/presence` | `{ client, cursor?, selection? }` | `{ presence }`——30 秒内出现过的所有人 |
+| `{endpoint}/snapshot` | `{ board }` | `{ board, seq }` |
+| `{endpoint}/batches` | `{ board, client, cseq, ops }` | `{ seq }`；重发得到相同的 `seq`；无编辑权限返回 403；超出限制或格式错误返回 422 |
+| `{endpoint}/poll` | `{ board, after }` | `{ batches }`，其中 `seq > after`；当 `after` 早于日志时返回 410（客户端重新加载快照） |
+| `{endpoint}/presence` | `{ board, client, cursor?, selection? }` | `{ presence }`——30 秒内出现过的所有人 |
 
-使用默认前缀时，URL 为 `/api/admin/boards/{id}/{action}`；其他面板为
-`/api/{panel}/boards/{id}/{action}`。它们是与 laravel-api 路由并列的独立路由（laravel-api 的
-`{controller}/{action}` 模式无法容纳 id），并经过与面板自身 API 相同的中间件栈：laravel-api 的中间件组及面板中间件（会话、CSRF、语言、面板 guard 上的认证），然后是面板 API 类的全局中间件（限流、演示模式保护、面板的附加中间件，例如租户层）。
+这些调用是面板 API 的 `board_sync` 控制器，因此 URL 为
+`/api/admin/board_sync/{action}`（其他面板为 `/api/{panel}/board_sync/{action}`），白板由请求体中的 `board` 指定。它们位于面板登录之后，并列在面板的 OpenAPI 文档中。面板的全局中间件同样生效（演示模式保护、租户层），但请求限制除外：白板用自己的 `admin-board.throttle` 取代它。1.1.0 之前 URL 为 `/api/admin/boards/{id}/{action}`，白板在路径中。
 
 在线状态或批次来自谁，取自会话；请求体中的 `user` 会被忽略。
 

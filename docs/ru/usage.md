@@ -50,7 +50,8 @@ return [BoardLayout::for($board, title: 'Ретро', height: 480)];
 
 | Свойство | Что |
 |---|---|
-| `endpoint` | путь API доски относительно API-клиента панели, `/boards/42` |
+| `endpoint` | путь API доски относительно API-клиента панели, `/board_sync` |
+| `params` | `{ board: 42 }`: поля, которые клиент добавляет в тело каждого запроса, так вызовы называют доску |
 | `readonly` | true без права правки (сервер всё равно проверяет) |
 | `user` | `{ id, name, color }` — цвет выводится из id и постоянен для пользователя |
 | `realtime` | `{ ticketUrl, channel }` или null без realtime |
@@ -104,18 +105,18 @@ POST JSON, конверт панели `{ success, payload }`:
 
 | Запрос | Тело | Ответ |
 |---|---|---|
-| `{endpoint}/snapshot` | — | `{ board, seq }` |
-| `{endpoint}/batches` | `{ client, cseq, ops }` | `{ seq }`; повтор получает тот же `seq`; 403 без права правки; 422 сверх лимитов или при ошибке формата |
-| `{endpoint}/poll` | `{ after }` | `{ batches }` с `seq > after`; 410, если `after` старше журнала (клиент перезагружает снимок) |
-| `{endpoint}/presence` | `{ client, cursor?, selection? }` | `{ presence }` — все, кого сервер видел за 30 с |
+| `{endpoint}/snapshot` | `{ board }` | `{ board, seq }` |
+| `{endpoint}/batches` | `{ board, client, cseq, ops }` | `{ seq }`; повтор получает тот же `seq`; 403 без права правки; 422 сверх лимитов или при ошибке формата |
+| `{endpoint}/poll` | `{ board, after }` | `{ batches }` с `seq > after`; 410, если `after` старше журнала (клиент перезагружает снимок) |
+| `{endpoint}/presence` | `{ board, client, cursor?, selection? }` | `{ presence }` — все, кого сервер видел за 30 с |
 
-С префиксом по умолчанию адреса — `/api/admin/boards/{id}/{action}`; у другой
-панели — `/api/{panel}/boards/{id}/{action}`. Это отдельные маршруты рядом с
-маршрутами laravel-api (в его шаблоне `{controller}/{action}` нет места для
-id), и они проходят тот же стек, что и собственный API панели: группу
-laravel-api с middleware панели (сессия, CSRF, локаль, аутентификация на guard
-панели), затем глобальные middleware API-класса панели (throttle, демо-режим,
-добавки панели вроде слоя тенанта).
+Вызовы — это контроллер `board_sync` API панели, поэтому адреса
+`/api/admin/board_sync/{action}` (`/api/{panel}/board_sync/{action}` у другой
+панели), а доска названа полем `board` в теле. Они стоят за входом панели и
+описаны в её документе OpenAPI. Действуют глобальные middleware панели
+(демо-режим, слой тенанта), кроме лимита запросов: доска заменяет его своим,
+`admin-board.throttle`. До 1.1.0 адреса были `/api/admin/boards/{id}/{action}`,
+доска стояла в пути.
 
 От кого пришли присутствие или пакет, берётся из сессии; `user` в теле
 игнорируется.

@@ -6,6 +6,29 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2027-01-01
+
+### Changed
+- **The board calls are a controller of the panel's API.** The pack mounted its
+  own routes, `/api/admin/boards/{board}/{snapshot,batches,poll,presence}`,
+  beside the panel's API, so they were missing from its OpenAPI document and ran a
+  stack of the pack's making. It now hands the panel a `board_sync` controller
+  through `ProvidesApi` (core 1.85): `POST /api/admin/board_sync/{snapshot,batches,poll,presence}`.
+  The board is named by `board` in the body, which the layout's new `params`
+  (core 1.89) add to every request. The calls are in the panel's document with
+  what each reads, and `api:lint` checks them. The panel's request limit is
+  still dropped for them and `admin-board.throttle` still counts apart; demo
+  mode's `blocked` patterns can now name them (`board_sync.batches`).
+- `BoardLayout::endpoint()` takes no board and returns `/board_sync`;
+  `BoardLayout::props()` has a `params` prop, `{ board: id }`. The pack requires
+  core `^1.89`.
+
+### Removed
+- **The routes `POST /api/admin/boards/{board}/{snapshot,batches,poll,presence}`**,
+  with `BoardRoutes` and `RunPanelApiMiddleware`. A client that called them
+  calls `POST /api/admin/board_sync/{action}` with `board` in the body. The
+  layout and the widget do it themselves.
+
 ## [1.0.1] - 2026-11-01
 
 ### Fixed

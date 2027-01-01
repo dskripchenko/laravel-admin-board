@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Dskripchenko\LaravelAdminBoard\Tests\Feature;
 
+use Dskripchenko\LaravelAdmin\Http\AdminApi;
 use Dskripchenko\LaravelAdminBoard\Access\BoardAccess;
+use Dskripchenko\LaravelAdminBoard\Http\BoardController;
 use Dskripchenko\LaravelAdminBoard\Models\Board;
 use Dskripchenko\LaravelAdminBoard\Permissions;
 use Dskripchenko\LaravelAdminBoard\Sync\BoardOps;
@@ -13,16 +15,25 @@ use Illuminate\Support\Facades\Route;
 
 final class BoardEndpointsTest extends TestCase
 {
-    public function test_the_routes_sit_under_the_panel_api(): void
+    public function test_the_calls_are_a_controller_of_the_panel_api(): void
     {
-        foreach (['snapshot', 'batches', 'poll', 'presence'] as $action) {
-            $route = Route::getRoutes()->getByName('admin.boards.'.$action);
-            $this->assertNotNull($route, $action);
-            $this->assertSame('api/admin/boards/{board}/'.$action, $route->uri());
-            $this->assertSame(['POST'], $route->methods());
-            $this->assertSame('admin', $route->defaults['adminPanel']);
-            $this->assertContains('api-middleware-group', $route->gatherMiddleware());
+        AdminApi::clearCache();
+        $controller = AdminApi::getPreparedMethods()['controllers']['board_sync'];
+
+        $this->assertSame(BoardController::class, $controller['controller']);
+        $this->assertSame(['snapshot', 'batches', 'poll', 'presence'], array_keys($controller['actions']));
+        foreach ($controller['actions'] as $action) {
+            $this->assertSame(['post'], $action['method']);
         }
+    }
+
+    public function test_the_routes_of_the_old_shape_are_gone(): void
+    {
+        $this->actingAsAdmin(permissions: [Permissions::VIEW]);
+        $board = $this->makeBoard();
+
+        $this->postJson('/api/admin/boards/'.$board->id.'/snapshot')->assertNotFound();
+        $this->assertNull(Route::getRoutes()->getByName('admin.boards.snapshot'));
     }
 
     public function test_the_board_routes_take_their_own_request_limit_instead_of_the_panels(): void
@@ -30,7 +41,7 @@ final class BoardEndpointsTest extends TestCase
         // The panel's limit, AdminApi::getMethods()['middleware'], is shared by
         // the whole panel: a board's cursor reports would spend it.
         config(['admin.api.throttle' => '2,1', 'admin-board.throttle' => '4,1']);
-        \Dskripchenko\LaravelAdmin\Http\AdminApi::clearCache();
+        AdminApi::clearCache();
         $this->actingAsAdmin(permissions: [Permissions::VIEW]);
         $board = $this->makeBoard();
 
@@ -43,7 +54,7 @@ final class BoardEndpointsTest extends TestCase
     public function test_the_board_request_limit_can_be_turned_off(): void
     {
         config(['admin.api.throttle' => '1,1', 'admin-board.throttle' => null]);
-        \Dskripchenko\LaravelAdmin\Http\AdminApi::clearCache();
+        AdminApi::clearCache();
         $this->actingAsAdmin(permissions: [Permissions::VIEW]);
         $board = $this->makeBoard();
 
@@ -144,7 +155,9 @@ final class BoardEndpointsTest extends TestCase
     {
         $this->actingAsAdmin(permissions: [Permissions::VIEW]);
 
-        $this->postJson('/api/admin/boards/999/snapshot')->assertNotFound()->assertJsonPath('payload.errorKey', 'not_found');
+        $this->postJson('/api/admin/board_sync/snapshot', ['board' => 999])->assertNotFound()->assertJsonPath('payload.errorKey', 'not_found');
+        $this->postJson('/api/admin/board_sync/snapshot')->assertNotFound()->assertJsonPath('payload.errorKey', 'not_found');
+        $this->postJson('/api/admin/board_sync/snapshot', ['board' => 'abc'])->assertNotFound();
     }
 
     public function test_the_host_hook_narrows_access_per_board(): void

@@ -31,6 +31,7 @@ final class BoardLayout
 
         $layout = Layout::board()
             ->endpoint($props['endpoint'])
+            ->params($props['params'])
             ->readonly($props['readonly'])
             ->user($props['user'])
             ->realtime($props['realtime'])
@@ -44,8 +45,8 @@ final class BoardLayout
     }
 
     /**
-     * The props of the contract: `endpoint`, `readonly`, `user`, `realtime`,
-     * `pollInterval`, `title`, `height`.
+     * The props of the contract: `endpoint`, `params`, `readonly`, `user`,
+     * `realtime`, `pollInterval`, `title`, `height`.
      *
      * @return array<string, mixed>
      */
@@ -55,7 +56,8 @@ final class BoardLayout
         $height ??= (int) config('admin-board.height', 640);
 
         return [
-            'endpoint' => self::endpoint($board),
+            'endpoint' => self::endpoint(),
+            'params' => ['board' => $board->getKey()],
             'readonly' => ! BoardAccess::canEdit($user, $board),
             'user' => BoardUser::of($user),
             'realtime' => app(BoardRealtime::class)->props($board),
@@ -66,11 +68,12 @@ final class BoardLayout
     }
 
     /**
-     * The board's API path relative to the panel's API client.
+     * The board API's path relative to the panel's API client. The board it
+     * speaks of is named in the body, by the `params` of the layout.
      */
-    public static function endpoint(Board $board): string
+    public static function endpoint(): string
     {
-        return '/boards/'.$board->getKey();
+        return '/board_sync';
     }
 
     private static function currentUser(): ?object

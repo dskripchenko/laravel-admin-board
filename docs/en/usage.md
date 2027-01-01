@@ -50,7 +50,8 @@ returns just the props:
 
 | Prop | What |
 |---|---|
-| `endpoint` | the board's API path relative to the panel's API client, `/boards/42` |
+| `endpoint` | the board API's path relative to the panel's API client, `/board_sync` |
+| `params` | `{ board: 42 }`: fields the client adds to the body of every request, which is how the calls name the board |
 | `readonly` | true without the right to edit (the server checks it anyway) |
 | `user` | `{ id, name, color }` — the colour is derived from the id, stable per user |
 | `realtime` | `{ ticketUrl, channel }`, or null without realtime |
@@ -103,18 +104,18 @@ client — POST JSON, the panel's envelope `{ success, payload }`:
 
 | Request | Body | Payload |
 |---|---|---|
-| `{endpoint}/snapshot` | — | `{ board, seq }` |
-| `{endpoint}/batches` | `{ client, cseq, ops }` | `{ seq }`; a resend gets the same `seq`; 403 without the right to edit; 422 over the limits or malformed |
-| `{endpoint}/poll` | `{ after }` | `{ batches }` with `seq > after`; 410 when `after` is older than the log (the client reloads the snapshot) |
-| `{endpoint}/presence` | `{ client, cursor?, selection? }` | `{ presence }` — everyone seen within 30 s |
+| `{endpoint}/snapshot` | `{ board }` | `{ board, seq }` |
+| `{endpoint}/batches` | `{ board, client, cseq, ops }` | `{ seq }`; a resend gets the same `seq`; 403 without the right to edit; 422 over the limits or malformed |
+| `{endpoint}/poll` | `{ board, after }` | `{ batches }` with `seq > after`; 410 when `after` is older than the log (the client reloads the snapshot) |
+| `{endpoint}/presence` | `{ board, client, cursor?, selection? }` | `{ presence }` — everyone seen within 30 s |
 
-With the default prefix the URLs are `/api/admin/boards/{id}/{action}`; for
-another panel, `/api/{panel}/boards/{id}/{action}`. They are routes of their
-own next to laravel-api's (its `{controller}/{action}` pattern has no room for
-an id), and they run the same stack as the panel's own API: laravel-api's
-group with the panel middleware (session, CSRF, locale, authentication on the
-panel's guard), then the global middleware of the panel's API class
-(throttle, demo guard, the panel's additions such as a tenant layer).
+The calls are the `board_sync` controller of the panel's API, so the URLs are
+`/api/admin/board_sync/{action}` (`/api/{panel}/board_sync/{action}` for another
+panel), and the board is named by `board` in the body. They sit behind the
+panel's sign-in and are listed in its OpenAPI document. The panel's global
+middleware applies (demo guard, a tenant layer), except the request limit: the
+board replaces it with its own, `admin-board.throttle`. Before 1.1.0 the URLs
+were `/api/admin/boards/{id}/{action}`, with the board in the path.
 
 Who a presence or a batch comes from is taken from the session; a `user` in
 the body is ignored.
