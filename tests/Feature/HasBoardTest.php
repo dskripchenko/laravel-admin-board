@@ -39,7 +39,8 @@ final class HasBoardTest extends TestCase
         $this->assertSame(Project::class, $board->owner_type);
         $this->assertTrue($board->owner?->is($project));
         $this->assertSame('board', $first['type']);
-        $this->assertSame('/boards/'.$board->id, $first['endpoint']);
+        $this->assertSame('/board_sync', $first['endpoint']);
+        $this->assertSame(['board' => $board->id], $first['params']);
         $this->assertSame($first['endpoint'], $second['endpoint']);
         $this->assertTrue($first['readonly'], 'a viewer without edit');
     }

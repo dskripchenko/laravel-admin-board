@@ -12,6 +12,7 @@ use Dskripchenko\LaravelAdminBoard\Support\BoardUser;
 use Dskripchenko\LaravelAdminBoard\Sync\BatchRejected;
 use Dskripchenko\LaravelAdminBoard\Sync\BoardServer;
 use Dskripchenko\LaravelAdminBoard\Sync\PresenceStore;
+use Dskripchenko\LaravelApi\Controllers\ApiController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -19,31 +20,62 @@ use stdClass;
 
 /**
  * The board API of the contract between the core's board layout and this
- * pack — POST JSON through the panel's API client, answers in the panel's
- * envelope `{ success, payload }`:
+ * pack: the `board_sync` controller of the panel's API, served through
+ * AdminBoardPlugin::apiControllers(). The body is JSON, the answers are in the
+ * panel's envelope `{ success, payload }`, and the board is named in the body
+ * (the layout's `params` add it to every request):
  *
- * | Action     | Body                                  | Payload                                   |
- * |------------|---------------------------------------|-------------------------------------------|
- * | `snapshot` | —                                     | `{ board, seq }`                          |
- * | `batches`  | `{ client, cseq, ops }`               | `{ seq }`; 403 without edit; 422 limits   |
- * | `poll`     | `{ after }`                           | `{ batches }`; 410 when `after` is too old |
- * | `presence` | `{ client, user, cursor?, selection? }` | `{ presence }`                          |
+ * | Action     | Body                                            | Payload                                    |
+ * |------------|-------------------------------------------------|--------------------------------------------|
+ * | `snapshot` | `{ board }`                                     | `{ board, seq }`                           |
+ * | `batches`  | `{ board, client, cseq, ops }`                  | `{ seq }`; 403 without edit; 422 limits    |
+ * | `poll`     | `{ board, after }`                              | `{ batches }`; 410 when `after` is too old |
+ * | `presence` | `{ board, client, cursor?, selection? }`        | `{ presence }`                             |
  */
-final class BoardController
+final class BoardController extends ApiController
 {
-    public function snapshot(string $board): JsonResponse
+    /**
+     * @input integer $board The board's id.
+     *
+     * @output object $payload
+     * @output object $payload.board The board: its objects and its meta.
+     * @output integer $payload.seq The number of the last batch the snapshot holds.
+     *
+     * @security AdminSession
+     *
+     * @response 200 {SuccessResponse}
+     * @response 403 {ForbiddenErrorResponse} The person may not see the board
+     * @response 404 {NotFoundErrorResponse} There is no such board
+     */
+    public function snapshot(Request $request): JsonResponse
     {
-        $model = $this->board($board, edit: false);
+        $model = $this->board($request, edit: false);
         if ($model instanceof JsonResponse) {
             return $model;
         }
 
-        return self::ok(BoardServer::fromConfig()->snapshot($model));
+        return $this->success(BoardServer::fromConfig()->snapshot($model));
     }
 
-    public function batches(Request $request, string $board, BoardRealtime $realtime): JsonResponse
+    /**
+     * @input integer $board The board's id.
+     * @input string $client The id of the client that sends the batch.
+     * @input integer $cseq The client's own number of the batch, for spotting a resend.
+     * @input array $ops The operations of the batch, at most 500.
+     *
+     * @output object $payload
+     * @output integer $payload.seq The number the server gave the batch (a resend gets the same).
+     *
+     * @security AdminSession
+     *
+     * @response 200 {SuccessResponse}
+     * @response 403 {ForbiddenErrorResponse} The person may not see the board or may not draw on it
+     * @response 404 {NotFoundErrorResponse} There is no such board
+     * @response 422 The batch is malformed or over the limits (errorKey invalid_batch or batch_rejected)
+     */
+    public function batches(Request $request, BoardRealtime $realtime): JsonResponse
     {
-        $model = $this->board($board, edit: true);
+        $model = $this->board($request, edit: true);
         if ($model instanceof JsonResponse) {
             return $model;
         }
@@ -51,49 +83,80 @@ final class BoardController
         $client = $body->client ?? null;
         $cseq = $body->cseq ?? null;
         if (! is_string($client) || ! is_int($cseq)) {
-            return self::error('invalid_batch', 'A batch is { client, cseq, ops }', 422);
+            return $this->fail('invalid_batch', 'A batch is { client, cseq, ops }', 422);
         }
 
         try {
             $received = BoardServer::fromConfig()->receive($model, $client, $cseq, $body->ops ?? null, BoardUser::of(self::user())['id']);
         } catch (BatchRejected $e) {
-            return self::error('batch_rejected', $e->getMessage(), 422);
+            return $this->fail('batch_rejected', $e->getMessage(), 422);
         }
         if ($received->fresh) {
             $realtime->batch($model, $received->batch);
         }
 
-        return self::ok(['seq' => $received->seq]);
+        return $this->success(['seq' => $received->seq]);
     }
 
-    public function poll(Request $request, string $board): JsonResponse
+    /**
+     * @input integer $board The board's id.
+     * @input integer ?$after The number of the last batch the client has (0 when absent).
+     *
+     * @output object $payload
+     * @output array $payload.batches The batches after that number, in order.
+     *
+     * @security AdminSession
+     *
+     * @response 200 {SuccessResponse}
+     * @response 403 {ForbiddenErrorResponse} The person may not see the board
+     * @response 404 {NotFoundErrorResponse} There is no such board
+     * @response 410 The batches after that number are no longer kept, so the client reloads the snapshot (errorKey too_old)
+     * @response 422 The number is not an integer (errorKey invalid_poll)
+     */
+    public function poll(Request $request): JsonResponse
     {
-        $model = $this->board($board, edit: false);
+        $model = $this->board($request, edit: false);
         if ($model instanceof JsonResponse) {
             return $model;
         }
         $after = self::body($request)->after ?? 0;
         if (! is_int($after)) {
-            return self::error('invalid_poll', 'after is the number of the last batch the client has', 422);
+            return $this->fail('invalid_poll', 'after is the number of the last batch the client has', 422);
         }
         $batches = BoardServer::fromConfig()->since($model, $after);
         if ($batches === null) {
-            return self::error('too_old', 'The batches after this number are no longer kept: reload the board', 410);
+            return $this->fail('too_old', 'The batches after this number are no longer kept: reload the board', 410);
         }
 
-        return self::ok(['batches' => $batches]);
+        return $this->success(['batches' => $batches]);
     }
 
-    public function presence(Request $request, string $board, BoardRealtime $realtime): JsonResponse
+    /**
+     * @input integer $board The board's id.
+     * @input string $client The id of the client, at most 64 characters.
+     * @input object ?$cursor Where the pointer is, `{ x, y }`, or null when it left.
+     * @input array ?$selection The ids of the selected objects, at most 1000.
+     *
+     * @output object $payload
+     * @output array $payload.presence Everyone seen in the last 30 seconds.
+     *
+     * @security AdminSession
+     *
+     * @response 200 {SuccessResponse}
+     * @response 403 {ForbiddenErrorResponse} The person may not see the board
+     * @response 404 {NotFoundErrorResponse} There is no such board
+     * @response 422 The client id is missing or too long (errorKey invalid_presence)
+     */
+    public function presence(Request $request, BoardRealtime $realtime): JsonResponse
     {
-        $model = $this->board($board, edit: false);
+        $model = $this->board($request, edit: false);
         if ($model instanceof JsonResponse) {
             return $model;
         }
         $body = self::body($request);
         $client = $body->client ?? null;
         if (! is_string($client) || $client === '' || strlen($client) > 64) {
-            return self::error('invalid_presence', 'Presence is { client, user, cursor?, selection? }', 422);
+            return $this->fail('invalid_presence', 'Presence is { client, user, cursor?, selection? }', 422);
         }
 
         // Who it is comes from the session, not from the body.
@@ -113,24 +176,33 @@ final class BoardController
         $presence = PresenceStore::fromConfig()->touch($model, $entry);
         $realtime->presence($model, $presence);
 
-        return self::ok(['presence' => $presence]);
+        return $this->success(['presence' => $presence]);
     }
 
     /**
-     * The board, if the user may see it (or draw on it, with `$edit`).
+     * The board named in the body, if the user may see it (or draw on it, with
+     * `$edit`).
      */
-    private function board(string $id, bool $edit): Board|JsonResponse
+    private function board(Request $request, bool $edit): Board|JsonResponse
     {
-        $board = Board::query()->find((int) $id, ['id', 'title', 'owner_type', 'owner_id', 'seq', 'locked']);
+        $id = self::body($request)->board ?? null;
+        if (is_string($id) && ctype_digit($id)) {
+            $id = (int) $id;
+        }
+        if (! is_int($id) || $id < 1) {
+            return $this->fail('not_found', __('Доска не найдена'), 404);
+        }
+
+        $board = Board::query()->find($id, ['id', 'title', 'owner_type', 'owner_id', 'seq', 'locked']);
         if ($board === null) {
-            return self::error('not_found', __('Доска не найдена'), 404);
+            return $this->fail('not_found', __('Доска не найдена'), 404);
         }
         $user = self::user();
         if (! BoardAccess::canView($user, $board)) {
-            return self::error('forbidden', __('Нет доступа к доске'), 403);
+            return $this->fail('forbidden', __('Нет доступа к доске'), 403);
         }
         if ($edit && ! BoardAccess::canEdit($user, $board)) {
-            return self::error('forbidden', __('Нет права изменять доску'), 403);
+            return $this->fail('forbidden', __('Нет права изменять доску'), 403);
         }
 
         return $board;
@@ -141,6 +213,10 @@ final class BoardController
         return Auth::guard(Panels::currentGuard())->user();
     }
 
+    /**
+     * The JSON body with its objects kept as objects: the operations of a batch
+     * tell `{}` from `[]`, which an array would lose.
+     */
     private static function body(Request $request): stdClass
     {
         $body = json_decode((string) $request->getContent(), false);
@@ -148,16 +224,8 @@ final class BoardController
         return $body instanceof stdClass ? $body : new stdClass;
     }
 
-    /**
-     * @param  array<string, mixed>  $payload
-     */
-    private static function ok(array $payload): JsonResponse
+    private function fail(string $key, string $message, int $status): JsonResponse
     {
-        return new JsonResponse(['success' => true, 'payload' => $payload]);
-    }
-
-    private static function error(string $key, string $message, int $status): JsonResponse
-    {
-        return new JsonResponse(['success' => false, 'payload' => ['errorKey' => $key, 'message' => $message]], $status);
+        return $this->error(['errorKey' => $key, 'message' => $message], $status);
     }
 }

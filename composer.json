@@ -26,7 +26,7 @@
     "require": {
         "php": "^8.2",
         "ext-json": "*",
-        "dskripchenko/laravel-admin": "^1.69"
+        "dskripchenko/laravel-admin": "^1.89"
     },
     "require-dev": {
         "larastan/larastan": "^3.0",

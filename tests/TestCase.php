@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dskripchenko\LaravelAdminBoard\Tests;
 
+use Dskripchenko\LaravelAdmin\Http\AdminApi;
 use Dskripchenko\LaravelAdmin\Testing\Concerns\ActsAsAdmin;
 use Dskripchenko\LaravelAdmin\Testing\Concerns\InteractsWithAdminResources;
 use Dskripchenko\LaravelAdmin\Testing\PackageTestCase;
@@ -21,6 +22,9 @@ abstract class TestCase extends PackageTestCase
     {
         BoardAccess::authorizeUsing(null);
         BoardAccess::scopeUsing(null);
+        // The API class caches its methods in a static property, and a test
+        // that changes a request limit would leave that limit to the next one.
+        AdminApi::clearCache();
         parent::tearDown();
     }
 
@@ -44,7 +48,7 @@ abstract class TestCase extends PackageTestCase
      */
     protected function boardApi(Board $board, string $action, array $body = []): TestResponse
     {
-        return $this->postJson('/api/admin/boards/'.$board->id.'/'.$action, $body);
+        return $this->postJson('/api/admin/board_sync/'.$action, ['board' => $board->id] + $body);
     }
 
     /**

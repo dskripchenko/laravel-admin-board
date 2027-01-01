@@ -48,7 +48,8 @@ final class PanelIntegrationTest extends TestCase
 
         $this->assertInstanceOf(\Dskripchenko\LaravelAdmin\Layout\Board::class, $layout);
         $this->assertSame('board', $array['type']);
-        $this->assertSame('/boards/'.$board->id, $array['endpoint']);
+        $this->assertSame('/board_sync', $array['endpoint']);
+        $this->assertSame(['board' => $board->id], $array['params']);
         $this->assertFalse($array['readonly']);
         $this->assertSame(['id' => (string) $editor->getKey(), 'name' => 'Olga', 'color' => BoardUser::color((string) $editor->getKey())], $array['user']);
         $this->assertNull($array['realtime']);
@@ -75,7 +76,8 @@ final class PanelIntegrationTest extends TestCase
         $this->assertSame('Retro', $response->json('payload.name'));
         $this->assertTrue($response->json('payload.state.found'));
         $this->assertSame('board', $response->json('payload.layout.0.type'));
-        $this->assertSame('/boards/'.$board->id, $response->json('payload.layout.0.endpoint'));
+        $this->assertSame('/board_sync', $response->json('payload.layout.0.endpoint'));
+        $this->assertSame(['board' => $board->id], $response->json('payload.layout.0.params'));
         $this->assertTrue($response->json('payload.layout.0.readonly'));
 
         $this->getJson('/api/admin/board/state?id=999')->assertOk()->assertJsonPath('payload.state.found', false)
@@ -125,7 +127,8 @@ final class PanelIntegrationTest extends TestCase
         config(['admin-board.widget.board' => $board->id]);
         $widget = (new BoardWidget)->toArray();
         $this->assertSame('board', $widget['type']);
-        $this->assertSame('/boards/'.$board->id, $widget['data']['endpoint']);
+        $this->assertSame('/board_sync', $widget['data']['endpoint']);
+        $this->assertSame(['board' => $board->id], $widget['data']['params']);
         $this->assertSame('100%', $widget['data']['height']);
         $this->assertTrue($widget['data']['readonly']);
     }

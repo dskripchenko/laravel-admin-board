@@ -52,7 +52,8 @@ Es verwendet `Layout::board()` des Kerns, wenn der Kern es hat, und sonst ein
 
 | Prop | Was |
 |---|---|
-| `endpoint` | der API-Pfad des Boards relativ zum API-Client des Panels, `/boards/42` |
+| `endpoint` | der API-Pfad des Boards relativ zum API-Client des Panels, `/board_sync` |
+| `params` | `{ board: 42 }`: Felder, die der Client jedem Request im Body mitgibt, so benennen die Aufrufe das Board |
 | `readonly` | true ohne Bearbeitungsrecht (der Server prüft es trotzdem) |
 | `user` | `{ id, name, color }` — die Farbe wird aus der id abgeleitet und ist pro Benutzer stabil |
 | `realtime` | `{ ticketUrl, channel }` oder null ohne Realtime |
@@ -107,19 +108,19 @@ Panels an — POST JSON, der Umschlag des Panels `{ success, payload }`:
 
 | Anfrage | Body | Payload |
 |---|---|---|
-| `{endpoint}/snapshot` | — | `{ board, seq }` |
-| `{endpoint}/batches` | `{ client, cseq, ops }` | `{ seq }`; eine Wiederholung bekommt dieselbe `seq`; 403 ohne Bearbeitungsrecht; 422 über den Limits oder fehlerhaft |
-| `{endpoint}/poll` | `{ after }` | `{ batches }` mit `seq > after`; 410, wenn `after` älter als das Log ist (der Client lädt den Snapshot neu) |
-| `{endpoint}/presence` | `{ client, cursor?, selection? }` | `{ presence }` — alle, die in den letzten 30 s gesehen wurden |
+| `{endpoint}/snapshot` | `{ board }` | `{ board, seq }` |
+| `{endpoint}/batches` | `{ board, client, cseq, ops }` | `{ seq }`; eine Wiederholung bekommt dieselbe `seq`; 403 ohne Bearbeitungsrecht; 422 über den Limits oder fehlerhaft |
+| `{endpoint}/poll` | `{ board, after }` | `{ batches }` mit `seq > after`; 410, wenn `after` älter als das Log ist (der Client lädt den Snapshot neu) |
+| `{endpoint}/presence` | `{ board, client, cursor?, selection? }` | `{ presence }` — alle, die in den letzten 30 s gesehen wurden |
 
-Mit dem Standardpräfix lauten die URLs `/api/admin/boards/{id}/{action}`; für
-ein anderes Panel `/api/{panel}/boards/{id}/{action}`. Es sind eigene Routen
-neben denen von laravel-api (dessen Muster `{controller}/{action}` hat keinen
-Platz für eine id), und sie durchlaufen denselben Stack wie die eigene API des
-Panels: die Gruppe von laravel-api mit der Panel-Middleware (Session, CSRF,
-Locale, Authentifizierung am Guard des Panels), dann die globale Middleware der
-API-Klasse des Panels (Throttle, Demo-Schutz, Ergänzungen des Panels wie eine
-Mandantenschicht).
+Die Aufrufe sind der Controller `board_sync` der API des Panels, die URLs also
+`/api/admin/board_sync/{action}` (`/api/{panel}/board_sync/{action}` bei einem
+anderen Panel), und das Board steht als `board` im Body. Sie liegen hinter der
+Anmeldung des Panels und stehen in dessen OpenAPI-Dokument. Die globale
+Middleware des Panels gilt (Demo-Schutz, eine Mandantenschicht), außer dem
+Anfragelimit: Das ersetzt das Board durch ein eigenes, `admin-board.throttle`.
+Vor 1.1.0 lauteten die URLs `/api/admin/boards/{id}/{action}`, das Board stand
+im Pfad.
 
 Von wem eine Anwesenheit oder ein Batch stammt, wird der Session entnommen;
 ein `user` im Body wird ignoriert.
